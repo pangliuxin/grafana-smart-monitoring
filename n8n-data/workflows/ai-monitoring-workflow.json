@@ -1,0 +1,223 @@
+{
+  "name": "AI智能监控巡检工作流",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "cron-trigger",
+      "name": "定时触发器",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://ai-analyzer:8001/analyze",
+        "options": {
+          "bodyContentType": "json",
+          "jsonBody": "{\"time_range\": \"30m\", \"analysis_type\": \"comprehensive\", \"include_predictions\": true}",
+          "timeout": 30000
+        }
+      },
+      "id": "ai-analysis",
+      "name": "AI数据分析",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "severity-check",
+              "leftValue": "={{ $json.analysis.severity }}",
+              "rightValue": "critical",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "severity-filter",
+      "name": "严重程度过滤",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://ai-analyzer:8001/report/{{ $('AI数据分析').item.json.cache_key }}?format=html",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "generate-report",
+      "name": "生成HTML报告",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [900, 200]
+    },
+    {
+      "parameters": {
+        "url": "http://alertmanager:9093/api/v1/alerts",
+        "options": {
+          "bodyContentType": "json",
+          "jsonBody": "[{\"labels\": {\"alertname\": \"AI监控异常\", \"severity\": \"critical\", \"instance\": \"ai-analyzer\", \"job\": \"ai-monitoring\"}, \"annotations\": {\"summary\": \"AI智能监控检测到异常\", \"description\": \"AI智能监控检测到异常情况，请及时处理\"}}]",
+          "timeout": 10000
+        }
+      },
+      "id": "send-alert",
+      "name": "发送告警",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [900, 400]
+    },
+    {
+      "parameters": {
+        "url": "http://ai-analyzer:8001/chat",
+        "options": {
+          "bodyContentType": "json",
+          "jsonBody": "{\"query\": \"根据最新的分析结果，生成详细的巡检总结\", \"session_id\": \"workflow_session\"}",
+          "timeout": 15000
+        }
+      },
+      "id": "ai-summary",
+      "name": "AI智能总结",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://loki:3100/loki/api/v1/push",
+        "options": {
+          "bodyContentType": "json",
+          "jsonBody": "{\"streams\": [{\"stream\": {\"job\": \"ai-monitoring\", \"level\": \"info\", \"source\": \"n8n-workflow\"}, \"values\": [[\"1640995200000000000\", \"AI监控巡检完成\"]]}]}",
+          "timeout": 10000
+        }
+      },
+      "id": "log-result",
+      "name": "记录日志",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1340, 300]
+    }
+  ],
+  "connections": {
+    "定时触发器": {
+      "main": [
+        [
+          {
+            "node": "AI数据分析",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI数据分析": {
+      "main": [
+        [
+          {
+            "node": "严重程度过滤",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "严重程度过滤": {
+      "main": [
+        [
+          {
+            "node": "生成HTML报告",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "发送告警",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI智能总结",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "生成HTML报告": {
+      "main": [
+        [
+          {
+            "node": "AI智能总结",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "发送告警": {
+      "main": [
+        [
+          {
+            "node": "AI智能总结",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI智能总结": {
+      "main": [
+        [
+          {
+            "node": "记录日志",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "pinData": {},
+  "versionId": "1",
+  "triggerCount": 1,
+  "tags": [
+    {
+      "id": "ai-monitoring",
+      "name": "AI监控"
+    }
+  ]
+}

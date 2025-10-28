@@ -1,0 +1,375 @@
+{
+  "name": "Grafana智能监控工作流（真实数据分析）",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "trigger-node",
+      "name": "定时触发器",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://grafana:3000/api/health",
+        "options": {}
+      },
+      "id": "check-grafana-health",
+      "name": "检查Grafana健康状态",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://prometheus:9090/api/v1/query",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "up"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "query-prometheus-up",
+      "name": "查询服务状态",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [680, 200]
+    },
+    {
+      "parameters": {
+        "url": "http://prometheus:9090/api/v1/query",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "node_cpu_seconds_total"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "query-cpu-metrics",
+      "name": "查询CPU指标",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://prometheus:9090/api/v1/query",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "node_memory_MemAvailable_bytes"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "query-memory-metrics",
+      "name": "查询内存指标",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [680, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 处理和合并所有监控数据\ntry {\n  // 安全获取节点数据\n  const healthData = $('检查Grafana健康状态').first().json || {};\n  const upData = $('查询服务状态').first().json || {};\n  const cpuData = $('查询CPU指标').first().json || {};\n  const memoryData = $('查询内存指标').first().json || {};\n\n  // 构建分析数据结构\n  const analysisData = {\n    timestamp: new Date().toISOString(),\n    health_status: healthData,\n    metrics: {\n      service_status: upData.data?.result || [],\n      cpu_metrics: cpuData.data?.result || [],\n      memory_metrics: memoryData.data?.result || []\n    },\n    metadata: {\n      source: 'grafana_prometheus',\n      collection_time: new Date().toISOString(),\n      metric_count: {\n        services: upData.data?.result?.length || 0,\n        cpu_series: cpuData.data?.result?.length || 0,\n        memory_series: memoryData.data?.result?.length || 0\n      }\n    }\n  };\n\n  return [{ json: analysisData }];\n} catch (error) {\n  console.error('处理监控数据时出错:', error);\n  return [{ json: { error: error.message, timestamp: new Date().toISOString() } }];\n}"
+      },
+      "id": "process-data",
+      "name": "处理监控数据",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://ai-analyzer:8001/analyze",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "data",
+              "value": "={{ JSON.stringify($json) }}"
+            },
+            {
+              "name": "analysis_type",
+              "value": "real_time_monitoring"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "ai-analysis",
+      "name": "AI智能分析",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 生成巡检报告\nconst analysisResult = $json;\nconst timestamp = new Date();\nconst reportId = `patrol_${timestamp.getFullYear()}${(timestamp.getMonth()+1).toString().padStart(2,'0')}${timestamp.getDate().toString().padStart(2,'0')}_${timestamp.getHours().toString().padStart(2,'0')}${timestamp.getMinutes().toString().padStart(2,'0')}${timestamp.getSeconds().toString().padStart(2,'0')}`;\n\n// 构建报告内容\nconst report = {\n  id: reportId,\n  timestamp: timestamp.toISOString(),\n  title: `Grafana智能监控巡检报告 - ${timestamp.toLocaleString('zh-CN')}`,\n  summary: analysisResult.summary || '系统监控数据分析完成',\n  severity: analysisResult.severity || 'normal',\n  anomaly_count: analysisResult.anomaly_count || 0,\n  details: {\n    health_check: analysisResult.health_status || 'unknown',\n    metrics_analysis: analysisResult.analysis || '数据分析完成',\n    recommendations: analysisResult.recommendations || [],\n    alerts: analysisResult.alerts || []\n  },\n  metadata: {\n    source: 'n8n_workflow',\n    analysis_engine: 'ai_analyzer',\n    data_source: 'grafana_prometheus'\n  }\n};\n\nreturn { json: report };"
+      },
+      "id": "generate-report",
+      "name": "生成巡检报告",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://demo-app:8000/api/reports",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "report",
+              "value": "={{ JSON.stringify($json) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "save-report",
+      "name": "保存报告",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1560, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $('generate-report').json.anomaly_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-anomalies",
+      "name": "检查异常",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1780, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://alert-webhook:8002/webhook",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "alert_type",
+              "value": "anomaly_detected"
+            },
+            {
+              "name": "severity",
+              "value": "={{ $('generate-report').json.severity }}"
+            },
+            {
+              "name": "message",
+              "value": "检测到系统异常，异常数量: {{ $('generate-report').json.anomaly_count }}"
+            },
+            {
+              "name": "report_id",
+              "value": "={{ $('generate-report').json.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "send-alert",
+      "name": "发送告警",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [2000, 200]
+    },
+    {
+      "parameters": {
+        "message": "✅ 监控巡检完成，系统运行正常\n\n📊 报告ID: {{ $('generate-report').json.id }}\n🕐 检查时间: {{ $('generate-report').json.timestamp }}\n📈 监控状态: {{ $('generate-report').json.severity }}\n\n🌐 查看详情: http://localhost:8000"
+      },
+      "id": "normal-notification",
+      "name": "正常状态通知",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [2000, 400]
+    }
+  ],
+  "connections": {
+    "定时触发器": {
+      "main": [
+        [
+          {
+            "node": "检查Grafana健康状态",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "检查Grafana健康状态": {
+      "main": [
+        [
+          {
+            "node": "查询服务状态",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "查询CPU指标",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "查询内存指标",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "查询服务状态": {
+      "main": [
+        [
+          {
+            "node": "处理监控数据",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "查询CPU指标": {
+      "main": [
+        [
+          {
+            "node": "处理监控数据",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "查询内存指标": {
+      "main": [
+        [
+          {
+            "node": "处理监控数据",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "处理监控数据": {
+      "main": [
+        [
+          {
+            "node": "AI智能分析",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI智能分析": {
+      "main": [
+        [
+          {
+            "node": "生成巡检报告",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "生成巡检报告": {
+      "main": [
+        [
+          {
+            "node": "保存报告",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "保存报告": {
+      "main": [
+        [
+          {
+            "node": "检查异常",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "检查异常": {
+      "main": [
+        [
+          {
+            "node": "发送告警",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "正常状态通知",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "createdAt": "2024-10-28T06:00:00.000Z",
+      "updatedAt": "2024-10-28T06:00:00.000Z",
+      "id": "real-data-monitoring",
+      "name": "真实数据监控"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2024-10-28T06:00:00.000Z",
+  "versionId": "1"
+}
